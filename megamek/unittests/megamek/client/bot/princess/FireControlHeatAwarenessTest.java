@@ -363,4 +363,86 @@ class FireControlHeatAwarenessTest {
         verify(coolPlan).setUtility(50.0 + coolBonus);
         verify(hotPlan).setUtility(50.0 + hotBonus);
     }
+
+    // --- engine critical heat (#8823) ---------------------------------------------------------
+
+    /**
+     * The server charges 5 heat per hit engine slot every turn. Before #8823 neither
+     * {@code calcHeatTolerance} nor {@code projectedEndOfTurnHeat} counted it, so a damaged Mek believed
+     * it had up to 10 more points of room to shoot than it really did.
+     */
+    @Test
+    void unavoidableHeatGainsIncludesEngineCriticals() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.getEngineCritHeat()).thenReturn(10); // two engine criticals, the most a Mek survives
+        assertEquals(10, fireControl.unavoidableHeatGains(mek));
+    }
+
+    @Test
+    void oneEngineCriticalLowersHeatTolerance() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.getEngineCritHeat()).thenReturn(5);
+        // capacity 10 - (heat 0 + engine 5) + 5 non-aero slack = 10, i.e. 5 below the undamaged 15
+        assertEquals(10, fireControl.calcHeatTolerance(mek, false));
+    }
+
+    @Test
+    void twoEngineCriticalsLowerHeatToleranceByTen() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.getEngineCritHeat()).thenReturn(10);
+        // capacity 10 - (heat 0 + engine 10) + 5 = 5. The Huron Warrior case from the issue: real room
+        // to shoot collapses instead of staying at the undamaged 15.
+        assertEquals(5, fireControl.calcHeatTolerance(mek, false));
+    }
+
+    @Test
+    void undamagedMekToleranceIsUnchangedByTheEngineTerm() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.getEngineCritHeat()).thenReturn(0);
+        assertEquals(15, fireControl.calcHeatTolerance(mek, false));
+    }
+
+    /**
+     * {@code Entity.getEngineCritHeat()} returns 0 for a shut-down unit, so the fix must be a no-op there.
+     * The mock supplies that 0 directly, so this pins the FireControl side of the contract rather than
+     * the shutdown logic inside Mek itself.
+     */
+    @Test
+    void shutDownMekIsUnaffectedBecauseEngineCritHeatIsZero() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.isShutDown()).thenReturn(true);
+        when(mek.getEngineCritHeat()).thenReturn(0);
+        assertEquals(15, fireControl.calcHeatTolerance(mek, false));
+        assertEquals(0, fireControl.unavoidableHeatGains(mek));
+    }
+
+    @Test
+    void engineCriticalHeatRaisesProjectedEndOfTurnHeat() {
+        BipedMek damaged = newHeatTrackingMek();
+        when(damaged.getEngineCritHeat()).thenReturn(10);
+        // gains 10 engine + 5 weapon = 15 against capacity 10 -> 5 points over
+        assertEquals(5, fireControl.projectedEndOfTurnHeat(damaged, 5));
+
+        // Same firing plan on an undamaged Mek still dissipates completely.
+        assertEquals(0, fireControl.projectedEndOfTurnHeat(newHeatTrackingMek(), 5));
+    }
+
+    /**
+     * The TSM branch raises tolerance so a heat-activated Mek can climb to its activation band. With engine
+     * damage the Mek now reaches part of that band on its own, so it gets correspondingly less weapon-heat
+     * slack - but it must still be able to reach and hold the band.
+     */
+    @Test
+    void heatActivatedTsmMekWithEngineDamageStillReachesActivationBand() {
+        BipedMek mek = newHeatTrackingMek();
+        when(mek.hasTSM(false)).thenReturn(true);
+        when(mek.getEngineCritHeat()).thenReturn(10);
+
+        // TSM tolerance = (capacity 10 - unavoidable 10) + ceiling 13 = 13, which still beats the
+        // non-TSM value of 5, so the overheat penalty does not fight the climb.
+        int tolerance = fireControl.calcHeatTolerance(mek, false);
+        assertEquals(FireControl.TSM_HEAT_CEILING, tolerance);
+        assertTrue(tolerance >= FireControl.TSM_DESIRED_HEAT,
+              "a damaged TSM Mek must still be allowed to reach its activation band");
+    }
 }

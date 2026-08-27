@@ -803,9 +803,21 @@ public class MapSettings implements Serializable {
     }
 
     /**
-     * Checks, if the MapGenerator parameters are all valid. If not they are changed to valid values.
+     * Checks, if the MapGenerator parameters are all valid. If not they are changed to valid values,
+     * in place.
+     *
+     * <p>This must stay supported while {@code BoardUtilities.generateRandom()} is a live code path. A
+     * MapSettings arrives from the client over the wire (SENDING_MAP_SETTINGS, SENDING_MAP_DIMENSIONS)
+     * and the server otherwise validates only the board <em>names</em> in that packet, never the
+     * numbers, so the generator consumed client values exactly as received. Two call sites threw on
+     * inverted or negative ranges: the crater radius, with IllegalArgumentException for a non-positive
+     * random bound and NegativeArraySizeException for a negative minimum, and pickTerrainDensity, with
+     * a non-positive roll bound for a probability below -100.</p>
+     *
+     * <p>The 0.51.0 deprecation was removed rather than replaced: nothing had taken over the job, and
+     * removing the method on schedule would have left the generator permanently unguarded. See
+     * MegaMek/megamek#8603 for the wider MapSettings migration question, which is unresolved.</p>
      */
-    @Deprecated(since = "0.51.0", forRemoval = true)
     public void validateMapGenParameters() {
         if (hilliness < 0) {
             hilliness = 0;

@@ -1258,6 +1258,10 @@ public class TWGameManager extends AbstractGameManager {
                             newSettings.setBoardsAvailableVector(ServerBoardHelper.scanForBoards(newSettings));
                             newSettings.removeUnavailable();
                             newSettings.setNullBoards(DEFAULT_BOARD);
+                            // The three calls above validate the board names only. Clamp the generator
+                            // numbers too, so client-supplied values cannot reach
+                            // BoardUtilities.generateRandom() unchecked. See MegaMek/megamek#8603.
+                            newSettings.validateMapGenParameters();
                             game.setMapSettings(newSettings);
                         }
                         cleanupCustomDZs();
@@ -1276,6 +1280,10 @@ public class TWGameManager extends AbstractGameManager {
                             newSettings.setBoardsAvailableVector(ServerBoardHelper.scanForBoards(newSettings));
                             newSettings.removeUnavailable();
                             newSettings.setNullBoards(DEFAULT_BOARD);
+                            // The three calls above validate the board names only. Clamp the generator
+                            // numbers too, so client-supplied values cannot reach
+                            // BoardUtilities.generateRandom() unchecked. See MegaMek/megamek#8603.
+                            newSettings.validateMapGenParameters();
                             game.setMapSettings(newSettings);
                         }
                         resetPlayersDone();

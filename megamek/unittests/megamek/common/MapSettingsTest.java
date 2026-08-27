@@ -159,4 +159,98 @@ class MapSettingsTest {
         assertEquals(8, testMe.getMountainHeightMax());
         assertEquals(0, testMe.getMountainStyle());
     }
+
+    // --- validateMapGenParameters (#8603) ------------------------------------------------------
+    //
+    // MapSettings arrives from the client over the wire and the server validates only the board names.
+    // These pin the clamping that keeps hostile or simply wrong numbers away from
+    // BoardUtilities.generateRandom().
+
+    @Test
+    void negativeCraterRadiusIsClamped() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setCraterParam(50, 1, 5, -3, -1);
+
+        testMe.validateMapGenParameters();
+
+        // A negative minimum produced NegativeArraySizeException from the crater-profile array.
+        assertEquals(0, testMe.getMinRadius());
+        assertTrue(testMe.getMaxRadius() >= testMe.getMinRadius());
+    }
+
+    @Test
+    void invertedCraterRadiusRangeIsRepaired() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setCraterParam(50, 1, 5, 7, 2);
+
+        testMe.validateMapGenParameters();
+
+        // An inverted range produced IllegalArgumentException: bound must be positive from
+        // Compute.randomInt. After clamping the range can no longer be inverted.
+        assertTrue(testMe.getMaxRadius() >= testMe.getMinRadius(),
+              "crater radius range must not be inverted after validation");
+    }
+
+    @Test
+    void invertedCraterCountRangeIsRepaired() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setCraterParam(50, 9, 2, 2, 7);
+
+        testMe.validateMapGenParameters();
+
+        assertTrue(testMe.getMaxCraters() >= testMe.getMinCraters());
+    }
+
+    @Test
+    void probUltraBelowMinusOneHundredIsClamped() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setForestParams(1, 2, 3, 4, 20, -150);
+
+        testMe.validateMapGenParameters();
+
+        // pickTerrainDensity rolls against a bound of 100 + probUltra, which was zero or less for any
+        // probability below -100.
+        assertEquals(0, testMe.getProbUltra());
+        assertTrue(100 + testMe.getProbUltra() > 0, "terrain density roll bound must stay positive");
+    }
+
+    @Test
+    void probUltraAboveOneHundredIsClamped() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setForestParams(1, 2, 3, 4, 20, 250);
+
+        testMe.validateMapGenParameters();
+
+        assertEquals(100, testMe.getProbUltra());
+    }
+
+    @Test
+    void hillinessIsClampedToItsValidRange() {
+        MapSettings tooLow = MapSettings.getInstance();
+        tooLow.setElevationParams(-5, 3, 30);
+        tooLow.validateMapGenParameters();
+        assertEquals(0, tooLow.getHilliness());
+
+        MapSettings tooHigh = MapSettings.getInstance();
+        tooHigh.setElevationParams(500, 3, 30);
+        tooHigh.validateMapGenParameters();
+        assertEquals(99, tooHigh.getHilliness());
+    }
+
+    @Test
+    void validSettingsAreLeftAlone() {
+        MapSettings testMe = MapSettings.getInstance();
+        testMe.setElevationParams(40, 3, 30);
+        testMe.setForestParams(2, 6, 3, 8, 20, 10);
+        testMe.setCraterParam(50, 2, 6, 2, 7);
+
+        testMe.validateMapGenParameters();
+
+        assertEquals(40, testMe.getHilliness());
+        assertEquals(10, testMe.getProbUltra());
+        assertEquals(2, testMe.getMinRadius());
+        assertEquals(7, testMe.getMaxRadius());
+        assertEquals(2, testMe.getMinCraters());
+        assertEquals(6, testMe.getMaxCraters());
+    }
 }
